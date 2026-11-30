@@ -1,8 +1,11 @@
 """Adapter layer module for fdk-organization-bff."""
 
+import asyncio
+from itertools import batched
+import logging
 from typing import Dict, List, Optional, Union
 
-from aiohttp import ClientSession
+from aiohttp import ClientError, ClientSession, ClientTimeout
 
 from fdk_organization_bff.classes import FilterEnum
 from fdk_organization_bff.config import Config
@@ -45,11 +48,14 @@ async def fetch_json_data(
 
 
 async def fetch_json_data_with_post(
-    url: str, data: Dict, session: ClientSession
+    url: str,
+    data: Dict,
+    session: ClientSession,
+    timeout: Optional[ClientTimeout] = None,
 ) -> Optional[Union[Dict, List]]:
     """Fetch json data from url."""
     async with session.post(
-        url, json=data, headers={"Accept": "application/json"}
+        url, json=data, headers={"Accept": "application/json"}, timeout=timeout
     ) as response:
         return await response.json() if response.status == 200 else None
 
@@ -218,18 +224,77 @@ async def query_all_datasets_ordered_by_publisher(
 async def fetch_org_dataset_catalog_scores(
     uris: List[str], session: ClientSession
 ) -> Dict:
-    """Fetch rating for organization's dataset catalog from fdk-metadata-quality-service."""
-    url = f"{Config.metadata_uri()}/api/scores"
-
-    if len(uris) > 500:
+    """Fetch average MQA scores for an organization's datasets."""
+    unique_uris = list(dict.fromkeys(uris))
+    if not unique_uris:
         return dict()
-    else:
-        scores = await fetch_json_data_with_post(url, {"datasets": uris}, session)
 
-        if scores and isinstance(scores, Dict):
-            return scores
-        else:
-            return dict()
+    url = f"{Config.metadata_uri()}/api/scores/aggregate"
+    chunk_size = Config.metadata_quality_chunk_size()
+    chunks = [list(chunk) for chunk in batched(unique_uris, chunk_size)]
+    semaphore = asyncio.Semaphore(Config.metadata_quality_max_concurrency())
+    timeout = ClientTimeout(total=Config.metadata_quality_timeout())
+
+    async def fetch_chunk(chunk: List[str]) -> Optional[Union[Dict, List]]:
+        async with semaphore:
+            return await fetch_json_data_with_post(
+                url, {"datasets": chunk}, session, timeout
+            )
+
+    try:
+        results = await asyncio.gather(*(fetch_chunk(chunk) for chunk in chunks))
+    except (ClientError, asyncio.TimeoutError):
+        logging.warning(
+            f"Unable to fetch dataset scores for {len(unique_uris)} datasets",
+            exc_info=True,
+        )
+        return dict()
+
+    if not all(isinstance(result, Dict) for result in results):
+        logging.warning(
+            f"Missing dataset scores for {len(unique_uris)} datasets in "
+            f"{len(chunks)} chunk(s)"
+        )
+        return dict()
+
+    return merge_dataset_score_aggregates(results)  # type: ignore[arg-type]
+
+
+def merge_dataset_score_aggregates(results: List[Dict]) -> Dict:
+    """Combine aggregate responses, weighting each by its number of scored datasets."""
+    total_count = 0
+    totals: Dict[str, Dict[str, float]] = {}
+
+    try:
+        for result in results:
+            count = int(result.get("count", 0))
+            if count <= 0:
+                continue
+            total_count += count
+            for agg in result.get("aggregations", []):
+                dimension = totals.setdefault(
+                    agg["id"], {"score": 0.0, "max_score": 0.0}
+                )
+                dimension["score"] += float(agg["score"]) * count
+                dimension["max_score"] += float(agg["max_score"]) * count
+    except (KeyError, TypeError, ValueError):
+        logging.error(f"Bad data from fdk-mqa-scoring-api: {results}", exc_info=True)
+        return dict()
+
+    if total_count == 0:
+        return dict()
+
+    return {
+        "count": total_count,
+        "aggregations": [
+            {
+                "id": dimension_id,
+                "score": values["score"] / total_count,
+                "max_score": values["max_score"] / total_count,
+            }
+            for dimension_id, values in totals.items()
+        ],
+    }
 
 
 async def _query_report(query: str, session: ClientSession) -> List:

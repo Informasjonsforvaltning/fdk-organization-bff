@@ -26,29 +26,26 @@ def map_catalog_quality_score(
     score_data: Dict,
 ) -> Optional[CatalogQualityScore]:
     """Map data from fdk-mqa-score-api to CatalogQualityScore."""
-    score = 0
-    max_score = 0
+    score = 0.0
+    max_score = 0.0
 
     try:
         if "aggregations" in score_data:
             for agg in score_data["aggregations"]:
                 if "score" in agg:
-                    score = score + int(agg["score"])
+                    score = score + float(agg["score"])
                 if "max_score" in agg:
-                    max_score = max_score + int(agg["max_score"])
-    except ValueError:
+                    max_score = max_score + float(agg["max_score"])
+    except (TypeError, ValueError):
         logging.error(
             f"{traceback.format_exc()}: bad data from fdk-mqa-score-api {score_data}"
         )
+        return None
 
     if score and max_score:
         return CatalogQualityScore(
-            score=score,
-            percentage=(
-                int(round(100 * (int(score) / int(max_score))))
-                if score and max_score
-                else None
-            ),
+            score=int(round(score)),
+            percentage=int(round(100 * score / max_score)),
         )
 
     return None

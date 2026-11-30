@@ -2,7 +2,7 @@
   "id" : "e45d2801-1e30-424f-ba87-d8744e7047c8",
   "name" : "dataset_scores",
   "request" : {
-    "url" : "/api/scores",
+    "url" : "/api/scores/aggregate",
     "method" : "POST",
     "bodyPatterns": [{
       "matchesJsonPath": "$.datasets[?(@ == 'url2')] "
@@ -10,7 +10,7 @@
   },
   "response" : {
     "status" : 200,
-    "body" : "{\"scores\": {},\"aggregations\": []}",
+    "body" : "{\"count\": 0, \"score\": 0.0, \"max_score\": 0.0, \"aggregations\": []}",
     "headers" : {
       "Vary" : [ "Origin", "Access-Control-Request-Method", "Access-Control-Request-Headers" ],
       "Content-Type" : "application/json",

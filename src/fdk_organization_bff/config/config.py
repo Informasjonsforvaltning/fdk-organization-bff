@@ -41,6 +41,15 @@ class Config:
         "FDK_METADATA_QUALITY_URI",
         "https://mqa-scoring-api.staging.fellesdatakatalog.digdir.no",
     )
+    _FDK_METADATA_QUALITY_CHUNK_SIZE = int(
+        os.getenv("FDK_METADATA_QUALITY_CHUNK_SIZE", "500")
+    )
+    _FDK_METADATA_QUALITY_MAX_CONCURRENCY = int(
+        os.getenv("FDK_METADATA_QUALITY_MAX_CONCURRENCY", "4")
+    )
+    _FDK_METADATA_QUALITY_TIMEOUT = float(
+        os.getenv("FDK_METADATA_QUALITY_TIMEOUT", "30")
+    )
     _REFERENCE_DATA_URI = os.getenv(
         "REFERENCE_DATA_URI",
         "https://staging.fellesdatakatalog.digdir.no",
@@ -70,6 +79,21 @@ class Config:
     def metadata_uri(cls: Type[T]) -> str:
         """FDK Metadata Quality Service URI."""
         return cls._FDK_METADATA_QUALITY_URI
+
+    @classmethod
+    def metadata_quality_chunk_size(cls: Type[T]) -> int:
+        """Max number of dataset URIs per request to the MQA scoring API."""
+        return max(1, cls._FDK_METADATA_QUALITY_CHUNK_SIZE)
+
+    @classmethod
+    def metadata_quality_max_concurrency(cls: Type[T]) -> int:
+        """Max number of concurrent requests to the MQA scoring API per org."""
+        return max(1, cls._FDK_METADATA_QUALITY_MAX_CONCURRENCY)
+
+    @classmethod
+    def metadata_quality_timeout(cls: Type[T]) -> float:
+        """Timeout in seconds for each request to the MQA scoring API."""
+        return cls._FDK_METADATA_QUALITY_TIMEOUT
 
     @classmethod
     def reference_data_uri(cls: Type[T]) -> str:

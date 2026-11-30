@@ -87,6 +87,21 @@ def test_map_catalog_quality_score_with_valid_data() -> None:
 
 
 @pytest.mark.unit
+def test_map_catalog_quality_score_rounds_averages() -> None:
+    """Averaged (float) dimension scores are summed before rounding."""
+    result = map_catalog_quality_score(
+        {
+            "aggregations": [
+                {"score": 33.6, "max_score": 100.0},
+                {"score": 33.6, "max_score": 100.0},
+                {"score": 0.0, "max_score": 100.0},
+            ]
+        }
+    )
+    assert result == CatalogQualityScore(score=67, percentage=22)
+
+
+@pytest.mark.unit
 def test_map_catalog_quality_score_with_no_aggregations() -> None:
     """Test map_catalog_quality_score with no aggregations."""
     result = map_catalog_quality_score({})
