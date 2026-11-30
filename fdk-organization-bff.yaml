@@ -88,16 +88,14 @@ components:
     CatalogQualityScore:
       title: CatalogQualityScore
       type: object
+      description: Average MQA score over all of the organization's scored datasets.
       properties:
-        category:
-          type: string
-          enum:
-            - excellent
-            - good
-            - sufficient
-            - poor
+        score:
+          type: integer
+          description: Average total dataset score, rounded.
         percentage:
           type: integer
+          description: Average score as a percentage of the average max score.
     OrganizationDetails:
       title: OrganizationDetails
       type: object

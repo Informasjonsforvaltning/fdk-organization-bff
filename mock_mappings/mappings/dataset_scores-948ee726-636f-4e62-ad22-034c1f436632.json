@@ -2,7 +2,7 @@
   "id" : "948ee726-636f-4e62-ad22-034c1f436632",
   "name" : "dataset_scores",
   "request" : {
-    "url" : "/api/scores",
+    "url" : "/api/scores/aggregate",
     "method" : "POST",
     "bodyPatterns": [{
       "equalToJson": "{\"datasets\": []}"

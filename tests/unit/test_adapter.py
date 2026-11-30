@@ -1,5 +1,7 @@
 """Unit test cases for adapter module."""
 
+import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -91,7 +93,10 @@ async def test_fetch_json_data_with_post_success() -> None:
 
     assert result == {"data": "test"}
     mock_session.post.assert_called_once_with(
-        "http://test.com", json=data, headers={"Accept": "application/json"}
+        "http://test.com",
+        json=data,
+        headers={"Accept": "application/json"},
+        timeout=None,
     )
 
 
@@ -320,6 +325,22 @@ async def test_query_sparql_service_list_response() -> None:
         assert result == {}
 
 
+ACCESSIBILITY = "https://data.norge.no/vocabulary/dcatno-mqa#accessibility"
+FINDABILITY = "https://data.norge.no/vocabulary/dcatno-mqa#findability"
+
+
+def _aggregate(count: int, accessibility: float, findability: float) -> dict:
+    return {
+        "count": count,
+        "score": accessibility + findability,
+        "max_score": 200.0,
+        "aggregations": [
+            {"id": ACCESSIBILITY, "score": accessibility, "max_score": 100.0},
+            {"id": FINDABILITY, "score": findability, "max_score": 100.0},
+        ],
+    }
+
+
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_fetch_org_dataset_catalog_scores_success() -> None:
@@ -327,16 +348,22 @@ async def test_fetch_org_dataset_catalog_scores_success() -> None:
     with patch(
         "fdk_organization_bff.service.adapter.fetch_json_data_with_post"
     ) as mock_fetch:
-        mock_fetch.return_value = {
-            "aggregations": [{"score": "80", "max_score": "100"}]
-        }
+        mock_fetch.return_value = _aggregate(2, 80.0, 40.0)
 
         mock_session = MagicMock()
         dataset_uris = ["http://example.com/dataset1", "http://example.com/dataset2"]
         result = await fetch_org_dataset_catalog_scores(dataset_uris, mock_session)
 
-        assert result == {"aggregations": [{"score": "80", "max_score": "100"}]}
+        assert result == {
+            "count": 2,
+            "aggregations": [
+                {"id": ACCESSIBILITY, "score": 80.0, "max_score": 100.0},
+                {"id": FINDABILITY, "score": 40.0, "max_score": 100.0},
+            ],
+        }
         mock_fetch.assert_called_once()
+        assert mock_fetch.call_args.args[0].endswith("/api/scores/aggregate")
+        assert mock_fetch.call_args.args[1] == {"datasets": dataset_uris}
 
 
 @pytest.mark.unit
@@ -353,6 +380,145 @@ async def test_fetch_org_dataset_catalog_scores_none_response() -> None:
         result = await fetch_org_dataset_catalog_scores(dataset_uris, mock_session)
 
         assert result == {}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_empty_list_makes_no_call() -> None:
+    """No request is made when the organization has no datasets."""
+    with patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post"
+    ) as mock_fetch:
+        result = await fetch_org_dataset_catalog_scores([], MagicMock())
+
+        assert result == {}
+        mock_fetch.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_deduplicates_uris() -> None:
+    """Duplicate dataset URIs are only sent once, preserving order."""
+    with patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post"
+    ) as mock_fetch:
+        mock_fetch.return_value = _aggregate(2, 50.0, 50.0)
+
+        await fetch_org_dataset_catalog_scores(["a", "b", "a", "b"], MagicMock())
+
+        assert mock_fetch.call_args.args[1] == {"datasets": ["a", "b"]}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_chunks_large_orgs() -> None:
+    """Large orgs are split into chunks and averaged weighted by count."""
+    uris = [f"http://example.com/dataset{i}" for i in range(5)]
+    responses = {
+        # chunk of 2: one scored dataset with full accessibility
+        ("http://example.com/dataset0", "http://example.com/dataset1"): _aggregate(
+            1, 100.0, 0.0
+        ),
+        # chunk of 2: two scored datasets with zero accessibility
+        ("http://example.com/dataset2", "http://example.com/dataset3"): _aggregate(
+            2, 0.0, 30.0
+        ),
+        # chunk of 1: one scored dataset
+        ("http://example.com/dataset4",): _aggregate(1, 0.0, 90.0),
+    }
+
+    async def fake_post(
+        url: str, data: dict, session: Any, timeout: Any = None
+    ) -> dict:
+        return responses[tuple(data["datasets"])]
+
+    with patch(
+        "fdk_organization_bff.service.adapter.Config.metadata_quality_chunk_size",
+        return_value=2,
+    ), patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post",
+        side_effect=fake_post,
+    ) as mock_fetch:
+        result = await fetch_org_dataset_catalog_scores(uris, MagicMock())
+
+        assert mock_fetch.call_count == 3
+        assert result["count"] == 4
+        aggregations = {a["id"]: a for a in result["aggregations"]}
+        # accessibility: (100*1 + 0*2 + 0*1) / 4
+        assert aggregations[ACCESSIBILITY]["score"] == pytest.approx(25.0)
+        # findability: (0*1 + 30*2 + 90*1) / 4
+        assert aggregations[FINDABILITY]["score"] == pytest.approx(37.5)
+        assert aggregations[ACCESSIBILITY]["max_score"] == pytest.approx(100.0)
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_ignores_unscored_chunks() -> None:
+    """Chunks without any scored datasets do not affect the average."""
+    with patch(
+        "fdk_organization_bff.service.adapter.Config.metadata_quality_chunk_size",
+        return_value=1,
+    ), patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post",
+        side_effect=[
+            _aggregate(1, 60.0, 20.0),
+            {"count": 0, "score": 0.0, "max_score": 0.0, "aggregations": []},
+        ],
+    ):
+        result = await fetch_org_dataset_catalog_scores(["a", "b"], MagicMock())
+
+        assert result["count"] == 1
+        assert {a["id"]: a["score"] for a in result["aggregations"]} == {
+            ACCESSIBILITY: 60.0,
+            FINDABILITY: 20.0,
+        }
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_no_scored_datasets() -> None:
+    """Empty dict when none of the datasets are scored."""
+    with patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post",
+        return_value={"count": 0, "score": 0.0, "max_score": 0.0, "aggregations": []},
+    ):
+        assert await fetch_org_dataset_catalog_scores(["a"], MagicMock()) == {}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_failed_chunk() -> None:
+    """A single failed chunk gives no score rather than a partial average."""
+    with patch(
+        "fdk_organization_bff.service.adapter.Config.metadata_quality_chunk_size",
+        return_value=1,
+    ), patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post",
+        side_effect=[_aggregate(1, 60.0, 20.0), None],
+    ):
+        assert await fetch_org_dataset_catalog_scores(["a", "b"], MagicMock()) == {}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_timeout() -> None:
+    """Timeouts give no score instead of failing the whole request."""
+    with patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post",
+        side_effect=asyncio.TimeoutError(),
+    ):
+        assert await fetch_org_dataset_catalog_scores(["a"], MagicMock()) == {}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_fetch_org_dataset_catalog_scores_bad_data() -> None:
+    """Malformed responses give no score."""
+    with patch(
+        "fdk_organization_bff.service.adapter.fetch_json_data_with_post",
+        return_value={"count": 1, "aggregations": [{"id": "x", "score": "str"}]},
+    ):
+        assert await fetch_org_dataset_catalog_scores(["a"], MagicMock()) == {}
 
 
 @pytest.mark.unit
