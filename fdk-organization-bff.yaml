@@ -96,6 +96,24 @@ components:
         percentage:
           type: integer
           description: Average score as a percentage of the average max score.
+        dimensions:
+          type: array
+          description: Average score per MQA dimension, over the same datasets.
+          items:
+            $ref: '#/components/schemas/CatalogQualityDimensionScore'
+    CatalogQualityDimensionScore:
+      title: CatalogQualityDimensionScore
+      type: object
+      properties:
+        id:
+          type: string
+          description: MQA dimension IRI, e.g. https://data.norge.no/vocabulary/dcatno-mqa#accessibility
+        score:
+          type: integer
+          description: Average dimension score, rounded.
+        percentage:
+          type: integer
+          description: Average dimension score as a percentage of its average max score.
     OrganizationDetails:
       title: OrganizationDetails
       type: object

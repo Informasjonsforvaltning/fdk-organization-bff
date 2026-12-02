@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 
 from fdk_organization_bff.classes import (
+    CatalogQualityDimensionScore,
     CatalogQualityScore,
     OrganizationCatalogSummary,
     OrganizationDataservices,
@@ -99,6 +100,30 @@ def test_map_catalog_quality_score_rounds_averages() -> None:
         }
     )
     assert result == CatalogQualityScore(score=67, percentage=22)
+
+
+@pytest.mark.unit
+def test_map_catalog_quality_score_includes_dimensions() -> None:
+    """Per-dimension averages are mapped with percentages, keeping order."""
+    result = map_catalog_quality_score(
+        {
+            "count": 3,
+            "aggregations": [
+                {"id": "accessibility", "score": 66.6, "max_score": 100.0},
+                {"id": "findability", "score": 20.0, "max_score": 80.0},
+                {"id": "contextuality", "score": 0.0, "max_score": 0.0},
+            ],
+        }
+    )
+    assert result == CatalogQualityScore(
+        score=87,
+        percentage=48,
+        dimensions=[
+            CatalogQualityDimensionScore(id="accessibility", score=67, percentage=67),
+            CatalogQualityDimensionScore(id="findability", score=20, percentage=25),
+            CatalogQualityDimensionScore(id="contextuality", score=0, percentage=0),
+        ],
+    )
 
 
 @pytest.mark.unit

@@ -5,6 +5,7 @@ import traceback
 from typing import Dict, List, Optional
 
 from fdk_organization_bff.classes import (
+    CatalogQualityDimensionScore,
     CatalogQualityScore,
     OrganizationCatalogSummary,
     OrganizationCategory,
@@ -28,14 +29,23 @@ def map_catalog_quality_score(
     """Map data from fdk-mqa-score-api to CatalogQualityScore."""
     score = 0.0
     max_score = 0.0
+    dimensions: List[CatalogQualityDimensionScore] = []
 
     try:
         if "aggregations" in score_data:
             for agg in score_data["aggregations"]:
-                if "score" in agg:
-                    score = score + float(agg["score"])
-                if "max_score" in agg:
-                    max_score = max_score + float(agg["max_score"])
+                dimension_score = float(agg["score"]) if "score" in agg else 0.0
+                dimension_max = float(agg["max_score"]) if "max_score" in agg else 0.0
+                score = score + dimension_score
+                max_score = max_score + dimension_max
+                if "id" in agg:
+                    dimensions.append(
+                        CatalogQualityDimensionScore(
+                            id=agg["id"],
+                            score=int(round(dimension_score)),
+                            percentage=_percentage(dimension_score, dimension_max),
+                        )
+                    )
     except (TypeError, ValueError):
         logging.error(
             f"{traceback.format_exc()}: bad data from fdk-mqa-score-api {score_data}"
@@ -45,10 +55,16 @@ def map_catalog_quality_score(
     if score and max_score:
         return CatalogQualityScore(
             score=int(round(score)),
-            percentage=int(round(100 * score / max_score)),
+            percentage=_percentage(score, max_score),
+            dimensions=dimensions,
         )
 
     return None
+
+
+def _percentage(score: float, max_score: float) -> int:
+    """Score as a rounded percentage of max_score, 0 when max_score is 0."""
+    return int(round(100 * score / max_score)) if max_score else 0
 
 
 def map_org_datasets(
