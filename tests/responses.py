@@ -23,7 +23,34 @@ ramsund = """{
     "openCount": 15,
     "quality": {
       "score": 33,
-      "percentage": 33
+      "percentage": 33,
+      "dimensions": [
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#accessibility",
+          "score": 0,
+          "percentage": 0
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#contextuality",
+          "score": 33,
+          "percentage": 33
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#findability",
+          "score": 0,
+          "percentage": 0
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#interoperability",
+          "score": 0,
+          "percentage": 0
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#reusability",
+          "score": 0,
+          "percentage": 0
+        }
+      ]
     }
   },
   "dataservices": {
@@ -224,7 +251,34 @@ ramsund_nap = """{
     "openCount": 2,
     "quality": {
       "score": 33,
-      "percentage": 33
+      "percentage": 33,
+      "dimensions": [
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#accessibility",
+          "score": 0,
+          "percentage": 0
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#contextuality",
+          "score": 33,
+          "percentage": 33
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#findability",
+          "score": 0,
+          "percentage": 0
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#interoperability",
+          "score": 0,
+          "percentage": 0
+        },
+        {
+          "id": "https://data.norge.no/vocabulary/dcatno-mqa#reusability",
+          "score": 0,
+          "percentage": 0
+        }
+      ]
     }
   },
   "dataservices": {

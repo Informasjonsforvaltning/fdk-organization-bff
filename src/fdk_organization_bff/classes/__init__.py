@@ -14,7 +14,10 @@ Modules:
     organization_informationmodels
 """
 
-from fdk_organization_bff.classes.catalog_quality_score import CatalogQualityScore
+from fdk_organization_bff.classes.catalog_quality_score import (
+    CatalogQualityDimensionScore,
+    CatalogQualityScore,
+)
 from fdk_organization_bff.classes.filter_enum import FilterEnum
 from fdk_organization_bff.classes.organization_catalog import OrganizationCatalog
 from fdk_organization_bff.classes.organization_catalog_list import (
